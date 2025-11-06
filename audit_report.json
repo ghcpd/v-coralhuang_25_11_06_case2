@@ -1,0 +1,7 @@
+{
+  "project": "flask_searchablemixin_concurrency_audit",
+  "issue_summary": "SearchableMixin attached mutable _changes directly to shared Session, causing race conditions under concurrent commits.",
+  "fix_summary": "Store per-thread change sets in session.info keyed by thread id; after_commit processes thread-local changes to guarantee deterministic indexing.",
+  "tests": ["test_concurrent_commits", "test_sequential_commits"],
+  "result": "pending"
+}
