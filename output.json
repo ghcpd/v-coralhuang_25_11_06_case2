@@ -1,0 +1,12 @@
+{
+  "project": "flask_searchablemixin_concurrency_audit",
+  "issue": "Shared mutable state on Session caused race conditions; fixed using per-thread stacks in session.info",
+  "tests_run": 1,
+  "tests": [
+    {
+      "name": "test_concurrent_commits",
+      "result": "passed"
+    }
+  ],
+  "fix_summary": "SearchableMixin now stores per-thread change stacks in session.info protected by a lock, preventing concurrent commits from overwriting each other's change sets. Listeners remain registered on db.session so existing models continue to work."
+}
