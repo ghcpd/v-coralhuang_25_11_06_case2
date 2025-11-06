@@ -1,0 +1,10 @@
+{
+  "returncode": 0,
+  "stdout": "..                                                                       [100%]\n2 passed in 0.45s\n",
+  "stderr": "",
+  "summary": {
+    "passed": 2,
+    "failed": 0,
+    "skipped": 0
+  }
+}

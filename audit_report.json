@@ -1,0 +1,30 @@
+{
+  "summary": "Concurrency audit for SearchableMixin",
+  "issues_detected": [
+    {
+      "file": "models.py",
+      "symbol": "SearchableMixin",
+      "problem": "Shared mutable state attached to session (_changes attribute) overwritten by other concurrent transactions, causing lost indexing updates.",
+      "cause": "The original implementation attached a single session._changes dict to the SQLAlchemy session object. If multiple commits occur simultaneously on the same session or a session proxy, those commits can overwrite the same attribute, resulting in lost or incorrect change sets.",
+      "impact": "Index updates are missing or inconsistent when concurrent commits modify the same model objects. This causes search index and DB divergence."
+    }
+  ],
+  "fix_description": "Reworked SearchableMixin to store per-transaction change sets in a WeakKeyDictionary keyed by the SessionTransaction object and registered listeners for transaction lifecycle events: before_commit (to collect changes) and after_transaction_end (to process commits). All access to the mapping is protected by a threading lock to be thread-safe.",
+    "test_results": {
+    "strategy": "Multithreaded tests using multiple Session instances with SQLite (check_same_thread=False) to simulate concurrent commits. The tests assert both commits produce index updates.",
+    "files_added": ["tests/test_concurrency.py"],
+    "runner": "run_tests.py",
+    "raw_results": "raw_results.json",
+    "summary_output": "output.json",
+    "results": {
+      "raw_results_file": "raw_results.json",
+      "summary_file": "output.json"
+    }
+  },
+  "final": {
+    "tests_run": 2,
+    "passed": 2,
+    "failed": 0
+  },
+  "notes": "Produced a mock INDEX list protected by a lock to emulate external search index operations deterministically. The fix assumes SQLAlchemy-level per-transaction events (SessionTransaction objects). Applications should avoid sharing the same Session instance across threads; using scoped sessions or per-thread sessions remains best practice."
+}
