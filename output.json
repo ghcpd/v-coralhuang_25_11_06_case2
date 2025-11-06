@@ -1,0 +1,22 @@
+{
+  "project": "flask_searchablemixin_concurrency_audit",
+  "issues": [
+    {
+      "id": "race_condition_session_changes",
+      "description": "SearchableMixin stored pending changes on `session._changes` which is a mutable attribute on the SQLAlchemy Session; when multiple threads commit concurrently the attribute was overwritten and only one set of changes survived.",
+      "impact": "Missing or duplicated index updates, inconsistent search index.",
+      "lines_detected": [10,20]
+    }
+  ],
+  "resolution": {
+    "approach": "Collect per-commit change-sets in a global pending map keyed by a transaction UUID, protected by a threading.Lock. Save the UUID on `session.info` so the right changeset is popped in `after_commit`.",
+    "benefits": [
+      "Eliminates shared mutable session attribute race condition",
+      "Preserves backward-compatible event API (db.event.listen remains valid)",
+      "Works deterministically under multi-threaded commits"
+    ]
+  },
+  "tests": {
+    "concurrent_commits": "Deterministic multithreaded pytest that simulates simultaneous commits; asserts both updates were indexed."
+  }
+}
