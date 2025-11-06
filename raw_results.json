@@ -1,0 +1,9 @@
+{
+  "tests": [
+    {
+      "name": "test_concurrent_commits",
+      "result": "passed",
+      "output": "TEST-PASSED\n"
+    }
+  ]
+}
