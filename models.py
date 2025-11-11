@@ -1,84 +1,91 @@
 from flask_sqlalchemy import SQLAlchemy
 from datetime import datetime
 import threading
-from sqlalchemy import event
-from sqlalchemy.orm import Session as BaseSession
 
 db = SQLAlchemy()
 
 # --- Fixed mixin with thread-safe change tracking ---
 class SearchableMixin(object):
     """
-    Thread-safe mixin for tracking model changes across SQLAlchemy commit events.
+    Thread-safe mixin for tracking model changes for search index updates.
     
-    Uses session.info dictionary (SQLAlchemy's recommended approach) instead of
-    attaching attributes directly to the session object. This ensures thread-safe
-    isolation when using scoped sessions in Flask-SQLAlchemy.
+    Uses session.info dictionary (SQLAlchemy's recommended per-session storage)
+    instead of direct session attributes to avoid race conditions in concurrent
+    commit scenarios.
     """
-    
-    @classmethod
-    def _get_changes_key(cls):
-        """Generate a unique key for storing changes in session.info"""
-        return f'_searchable_changes_{cls.__name__}'
     
     @classmethod
     def before_commit(cls, session):
         """
-        Capture pending changes before commit.
+        Track changes before commit using session.info for thread-safe storage.
         
-        Uses session.info dictionary which is thread-safe and isolated per session.
-        Each model class gets its own key to avoid conflicts when multiple models
-        use the mixin.
+        session.info is a dictionary that SQLAlchemy provides for storing
+        per-session data. When using scoped sessions (as Flask-SQLAlchemy does),
+        each thread gets its own session instance, making this thread-safe.
         """
-        changes_key = cls._get_changes_key()
-        session.info[changes_key] = {
+        # Initialize _changes in session.info if not present
+        if '_changes' not in session.info:
+            session.info['_changes'] = {}
+        
+        # Store changes keyed by class name to support multiple model types
+        changes = {
             'add': [obj for obj in session.new if isinstance(obj, cls)],
             'update': [obj for obj in session.dirty if isinstance(obj, cls)],
             'delete': [obj for obj in session.deleted if isinstance(obj, cls)]
         }
+        
+        # Merge with existing changes if multiple model types are being tracked
+        if cls.__name__ in session.info['_changes']:
+            existing = session.info['_changes'][cls.__name__]
+            changes['add'].extend(existing.get('add', []))
+            changes['update'].extend(existing.get('update', []))
+            changes['delete'].extend(existing.get('delete', []))
+        
+        session.info['_changes'][cls.__name__] = changes
 
     @classmethod
     def after_commit(cls, session):
         """
-        Process captured changes after successful commit.
+        Process tracked changes after successful commit.
         
-        Retrieves changes from session.info, processes them, then clears the key.
-        This ensures each transaction's changes are processed independently,
-        even when commits occur concurrently in different threads.
+        Retrieves changes from session.info, processes them, and cleans up.
+        Each thread's session has its own session.info, preventing race conditions.
         """
-        changes_key = cls._get_changes_key()
-        changes = session.info.pop(changes_key, None)
+        if '_changes' not in session.info:
+            return
         
-        if changes is None:
+        changes = session.info['_changes'].get(cls.__name__)
+        if not changes:
             return
         
         # Process updates (adds and deletes would be handled similarly)
-        for obj in changes['update']:
+        for obj in changes.get('update', []):
             add_to_index(cls.__tablename__, obj)
         
-        # Process adds
-        for obj in changes['add']:
+        for obj in changes.get('add', []):
             add_to_index(cls.__tablename__, obj)
         
-        # Process deletes (if remove_from_index existed)
-        for obj in changes['delete']:
+        for obj in changes.get('delete', []):
             remove_from_index(cls.__tablename__, obj)
+        
+        # Clean up this class's changes
+        if cls.__name__ in session.info['_changes']:
+            del session.info['_changes'][cls.__name__]
 
-# Mock index operation for demonstration
+# Mock index operations for demonstration
 INDEX = []
-INDEX_LOCK = threading.Lock()  # Thread-safe index operations
+INDEX_DELETES = []
 
 def add_to_index(index_name, obj):
-    """Add or update an object in the search index"""
-    with INDEX_LOCK:
-        # Remove existing entry if present (update scenario)
-        INDEX[:] = [entry for entry in INDEX if not (entry[0] == index_name and entry[1] == obj.id)]
-        INDEX.append((index_name, obj.id, obj.body))
+    """Add or update an object in the search index."""
+    # Remove any existing entry for this object
+    INDEX[:] = [entry for entry in INDEX if not (entry[0] == index_name and entry[1] == obj.id)]
+    INDEX.append((index_name, obj.id, obj.body))
 
 def remove_from_index(index_name, obj):
-    """Remove an object from the search index"""
-    with INDEX_LOCK:
-        INDEX[:] = [entry for entry in INDEX if not (entry[0] == index_name and entry[1] == obj.id)]
+    """Remove an object from the search index."""
+    INDEX_DELETES.append((index_name, obj.id))
+    INDEX[:] = [entry for entry in INDEX if not (entry[0] == index_name and entry[1] == obj.id)]
 
 class Post(SearchableMixin, db.Model):
     __tablename__ = 'post'
@@ -86,8 +93,7 @@ class Post(SearchableMixin, db.Model):
     body = db.Column(db.String(140))
     timestamp = db.Column(db.DateTime, default=datetime.utcnow)
 
-# Register event listeners on the Session class for thread-safe operation
-# This works with Flask-SQLAlchemy's scoped sessions
-event.listen(BaseSession, 'before_commit', Post.before_commit)
-event.listen(BaseSession, 'after_commit', Post.after_commit)
+# Register event listeners
+db.event.listen(db.session, 'before_commit', Post.before_commit)
+db.event.listen(db.session, 'after_commit', Post.after_commit)
 

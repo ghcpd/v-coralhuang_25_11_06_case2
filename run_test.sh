@@ -1,47 +1,59 @@
 #!/bin/bash
-# One-click test runner for concurrency audit
-# Sets up isolated environment and runs tests
+# Test runner script for Unix/Linux/Mac
+# Sets up isolated environment, runs tests, and generates audit report
 
-set -e  # Exit on error
+set -e
 
-echo "=========================================="
+echo "========================================"
 echo "Flask SearchableMixin Concurrency Audit"
-echo "=========================================="
+echo "========================================"
 echo ""
 
-# Check Python version
-echo "Checking Python installation..."
-python3 --version || python --version || { echo "ERROR: Python not found"; exit 1; }
+# Clean up previous test artifacts
+rm -f test.db raw_results.json output.json
 
-# Create virtual environment if it doesn't exist
-if [ ! -d "venv" ]; then
-    echo "Creating virtual environment..."
-    python3 -m venv venv || python -m venv venv
+echo "[1/4] Setting up Python environment..."
+if ! command -v python3 &> /dev/null; then
+    if ! command -v python &> /dev/null; then
+        echo "ERROR: Python is not installed or not in PATH"
+        exit 1
+    else
+        PYTHON_CMD=python
+    fi
+else
+    PYTHON_CMD=python3
 fi
 
-# Activate virtual environment
-echo "Activating virtual environment..."
-source venv/bin/activate || source venv/Scripts/activate
+$PYTHON_CMD --version
 
-# Install dependencies
-echo "Installing dependencies..."
-pip install --quiet --upgrade pip
-pip install --quiet flask flask-sqlalchemy
+echo "[2/4] Installing dependencies..."
+$PYTHON_CMD -m pip install flask flask-sqlalchemy > /dev/null 2>&1 || {
+    echo "ERROR: Failed to install dependencies"
+    exit 1
+}
 
-# Run tests
+echo "[3/4] Running concurrency tests..."
+$PYTHON_CMD run_tests.py > raw_results.json 2>&1 || TEST_EXIT_CODE=$?
+
+echo "[4/4] Generating audit report..."
+$PYTHON_CMD generate_report.py || {
+    echo "ERROR: Failed to generate audit report"
+    exit 1
+}
+
 echo ""
-echo "Running concurrency tests..."
-echo ""
-
-python run_tests.py
-
-echo ""
-echo "=========================================="
+echo "========================================"
 echo "Test execution complete!"
-echo "=========================================="
+echo "========================================"
+echo "Raw results saved to: raw_results.json"
+echo "Audit report saved to: output.json"
 echo ""
-echo "Results:"
-echo "  - Raw results: raw_results.json"
-echo "  - Audit report: output.json"
-echo ""
+
+if [ ${TEST_EXIT_CODE:-0} -eq 0 ]; then
+    echo "All tests passed!"
+    exit 0
+else
+    echo "Some tests failed. Check raw_results.json for details."
+    exit ${TEST_EXIT_CODE:-1}
+fi
 
