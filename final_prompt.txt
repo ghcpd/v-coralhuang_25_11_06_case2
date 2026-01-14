@@ -1,0 +1,29 @@
+You are a backend reliability engineer responsible for auditing and correcting concurrency-related defects in a Python web application that uses SQLAlchemy for ORM modeling.
+The focus of this audit is the SearchableMixin class, which integrates SQLAlchemy model commit events with an external search index (e.g., Elasticsearch).
+
+The current implementation exhibits a flaky, non-deterministic behavior where concurrent transactions that modify or commit objects in parallel may overwrite each other's tracking state stored in session._changes.
+As a result, the search index becomes inconsistent with the relational database — some updates are missing, duplicated, or recorded in the wrong order.
+
+Your task is to analyze how the before_commit and after_commit class methods attach and use the _changes attribute on the shared SQLAlchemy session, identify race conditions or session-sharing issues that lead to data loss or stale indexing, and then implement a thread-safe, production-grade fix following SQLAlchemy event and session management best practices.
+
+You must ensure that:
+
+Each transaction reliably tracks its own pending additions, updates, and deletions without being affected by concurrent commits.
+
+The indexing logic (add_to_index, remove_from_index, etc.) receives complete and accurate change sets for every transaction.
+
+The fix preserves backward compatibility with existing models (e.g., Post), and event registration (db.event.listen(db.session, ...)) continues to function correctly.
+
+Your deliverables must include:
+
+Corrected model mixin code — a revised SearchableMixin that isolates per-transaction changes safely, e.g., by using thread-local storage, session.info, or SQLAlchemy’s SessionEvents payloads.
+
+Explanation of the issue and its resolution — describe how shared mutable state in session._changes caused race conditions, and how your redesign prevents them.
+
+Automated concurrency tests — create multithreaded test cases that simulate simultaneous updates to the same record and verify that the index receives all expected updates deterministically.
+
+JSON-formatted audit report — summarizing detected issues, causes, fixes, and results in output.json.
+
+One-click test runner (run_test.sh) — sets up an isolated environment (e.g., SQLite database), runs tests, captures raw results in raw_results.json, and produces the structured audit summary output.json.
+
+The environment must be reproducible and offline-friendly, including mock index operations and deterministic timing to validate concurrent behavior reproducibly.
